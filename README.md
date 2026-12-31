@@ -3,9 +3,9 @@
 A flat, postcard-like theme for [muOS](https://muos.dev) 2612 Supernova, in four colours: **Crema** (cream), **Scura** (dark),
 **Grigia** (grey) and **Nera** (black).
 
-[![Cartolina in motion: menu, moving figures, console cards and the four colours](images/cartolina.gif)](images/cartolina.mp4)
+[![Cartolina in motion: menu, moving figures, console cards and the four colours](images/cartolina.gif)](images/cartolina.mp4?raw=true)
 
-*Click the animation for the full video: under two minutes, no sound. It is drawn from the theme's own artwork, not filmed on a console.*
+*Drawn from the theme's own artwork, not filmed on a console. [Download the full video](images/cartolina.mp4?raw=true): 1:52, no sound, 13 MB.*
 
 ![The four colours: main menu and console list](images/colours.png)
 
