@@ -5,6 +5,7 @@ import functools
 import io
 import itertools
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -46,56 +47,59 @@ def figura(voce, fase=0):
     return d.G(0, 0, getattr(voci, voce)(fase), SCALA)
 
 
-def tassello(voce, fase, carta=None):
-    fondo = d.R(0, 0, LATO, LATO, carta) if carta else ""
-    return d.png(d.foglio(LATO, LATO, fondo + figura(voce, fase)))
+def tassello(voce, fase, carta=None, k=1):
+    lato = math.ceil(LATO * k) / k      # punti interi sullo schermo: se no il disegno si allarga e non combacia con la pagina
+    fondo = d.R(0, 0, lato, lato, carta) if carta else ""
+    return d.png(d.foglio(lato, lato, fondo + figura(voce, fase)), k)
 
 
 @functools.cache
-def apertura(voce):
+def apertura(voce, k=1):
     from PIL import Image, ImageChops, ImageFilter
 
     # Apri solo dove cambia il disegno. Due punti di margine per la crominanza 4:2:0.
-    fermo = tassello(voce, 0)
+    fermo = tassello(voce, 0, k=k)
     mosso = Image.new("L", fermo.size)
     for i in range(1, passi(voce)):
-        diff = ImageChops.difference(fermo, tassello(voce, i / passi(voce)))
+        diff = ImageChops.difference(fermo, tassello(voce, i / passi(voce), k=k))
         for canale in diff.split():  # anche l'alfa del contorno può cambiare
             mosso = ImageChops.lighter(mosso, canale)
     return mosso.point(lambda x: 255 if x > 2 else 0).filter(ImageFilter.MaxFilter(5))
 
 
-def piani(menu, voce, carta, origine):
+def piani(menu, voce, carta, origine, k=1):
     """Il PNG sotto la finestra ricostruisce il menu anche a video spento."""
     from PIL import Image
 
+    x, y = (round(n * k) for n in origine)
+    finestra = apertura(voce, k)
     sopra = menu.convert("RGBA")
-    sopra.paste((0, 0, 0, 0), origine, apertura(voce))
+    sopra.paste((0, 0, 0, 0), (x, y), finestra)
     sotto = Image.new("RGB", menu.size, carta)
-    x, y = origine
-    sotto.paste(menu.crop((x, y, x + LATO, y + LATO)), origine)
+    sotto.paste(menu.crop((x, y, x + finestra.width, y + finestra.height)), (x, y))
     return sopra, sotto
 
 
-def ciclo(voce, fondo, origine, carta):
+def ciclo(voce, fondo, origine, carta, k=1):
     """Due intervalli fermi per la modalità Static. Dopo il gesto torna il fotogramma originale."""
     for i in range(DURATA):
         if ATTESA < i < ATTESA + passi(voce):
             im = fondo.copy()
-            im.paste(tassello(voce, (i - ATTESA) / passi(voce), carta), origine)
+            im.paste(tassello(voce, (i - ATTESA) / passi(voce), carta, k), origine)
             yield im
         else:
             yield fondo
 
 
-def filmato(percorso, voce, v, misura, origine):
+def filmato(percorso, voce, v, misura, origine, k=1):
     """Stessa carta compensata in movimento e in pausa. Il PNG statico resta invariato."""
     from PIL import Image
 
     carta = v.get("carta_video", v["carta"])
+    punti = tuple(round(n * k) for n in origine)
     fondo = Image.new("RGB", misura, carta)
-    fondo.paste(tassello(voce, 0, carta), origine)
-    codifica(percorso, ciclo(voce, fondo, origine, carta), misura, mossi=ATTESA + passi(voce) + 1)
+    fondo.paste(tassello(voce, 0, carta, k), punti)
+    codifica(percorso, ciclo(voce, fondo, punti, carta, k), misura, mossi=ATTESA + passi(voce) + 1)
 
 
 def codifica(percorso, immagini, misura, fps=FPS, mossi=0):
@@ -105,11 +109,12 @@ def codifica(percorso, immagini, misura, fps=FPS, mossi=0):
     residui di colore nella successiva. Gli altri ripetono l'ultimo e non pesano."""
     percorso.parent.mkdir(parents=True, exist_ok=True)
     filtro = "scale=out_color_matrix=bt601:out_range=tv" + (":flags=area" if mossi else "")
+    livello = "3.0" if misura[0] * misura[1] <= 720 * 576 else "3.1"
     cmd = [FFMPEG, "-v", "error", "-n", "-filter_threads", "1",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % misura, "-r", str(fps), "-i", "-",
            "-an", "-vf", filtro, "-pix_fmt", "yuv420p",
            "-colorspace", "smpte170m", "-color_range", "tv", "-c:v", "libx264", "-threads", "2",
-           "-preset", "veryfast", "-profile:v", "baseline", "-level", "3.0", "-refs", "1", "-qp", "1" if mossi else "12",
+           "-preset", "veryfast", "-profile:v", "baseline", "-level", livello, "-refs", "1", "-qp", "1" if mossi else "12",
            "-sc_threshold", "0", "-movflags", "+faststart"]
     if mossi:
         cmd += ["-g", "9999", "-force_key_frames", f"expr:lt(n,{mossi})"]

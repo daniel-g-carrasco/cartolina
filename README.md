@@ -3,9 +3,15 @@
 A flat, postcard-like theme for [muOS](https://muos.dev) 2612 Supernova, in four colours: **Crema** (cream), **Scura** (dark),
 **Grigia** (grey) and **Nera** (black).
 
+[![Cartolina in motion: menu, moving figures, console cards and the four colours](images/cartolina.gif)](images/cartolina.mp4)
+
+*Click the animation for the full video: under two minutes, no sound. It is drawn from the theme's own artwork, not filmed on a console.*
+
 ![The four colours: main menu and console list](images/colours.png)
 
 - **93 consoles**, drawn one by one from frontal photos: each card shows the machine, its maker, the year and one fact.
+- **Moving menu figures**: the magnifier, the medal, the stopwatch, the floppy, the book, the mixer, the reboot button and the TV
+  each have their own little gesture. They come in a second, optional file: see [About the moving figures](#about-the-moving-figures).
 - **Five screens**, each with its own layout: 640x480, 720x480, 720x720, 1024x768 and 1280x720.
 - **Works out of the box**: no muOS setting to change. The cards answer to the folder names people really use (`GB`, `Game Boy`,
   `Nintendo Game Boy`…), 220 in all.
@@ -17,12 +23,26 @@ A flat, postcard-like theme for [muOS](https://muos.dev) 2612 Supernova, in four
 
 ## Install
 
-1. Download the `.muxthm` of the colour you like from the [releases](../../releases).
-2. Copy it to the `ARCHIVE` folder of your SD card.
-3. On the console open **Applications > Archive Manager** and install it.
-4. Choose it in **Configuration > Customisation > Theme Picker**.
+1. From the [releases](../../releases) download the `.muxthm` of the colour you like and, if you want the figures to move, the
+   `-Animated.muxzip` of the **same colour**.
+2. Copy both to the `ARCHIVE` folder of your SD card.
+3. On the console open **Applications > Archive Manager** and install them.
+4. Choose the theme in **Configuration > Customisation > Theme Picker**.
 
 The screensaver is optional: set **Configuration > Power > Screensaver Type** to **Video Wallpaper**.
+
+### About the moving figures
+
+muOS looks for the video of each menu item outside the themes, in `MUOS/theme/override/<screen>/muxlaunch`, and plays it with
+**any** theme. So:
+
+- **Changing colour?** Install the `-Animated.muxzip` of the new colour: it replaces the old one.
+- **Moving to another theme?** Delete the `muxlaunch` folder of your screen from there, or the figures will show up in its menu too.
+- **They look cut or shifted?** The videos follow the screen, not the theme: they line up when the theme runs at the size of your
+  screen, as muOS does by itself. If you forced another size in **Configuration > Customisation > Theme Resolution**, use the still figures:
+  delete the same folder. Not tested on a TV yet.
+- **They do not move?** In **Configuration > Customisation**, under **Background**, set **Video Wallpaper** to **Animated**, which is
+  how muOS comes. Without the videos the figures simply stay still.
 
 ## Good to know
 

@@ -1,21 +1,26 @@
 """«Cartolina», il tema «Catalogo» da pubblicare: tutti gli schermi delle console con muOS 2612, e tutte le console disegnate.
 
 Uso: /usr/bin/python3 -IB cartolina.py <opt/muos/share/theme/MustardOS della 2612> <cartella nuova> [--tema X]
+     Per ogni colore scrive il tema (`.muxthm`) e il pacchetto delle figure in movimento (`-Animated.muxzip`).
 
 Disegni, colori e misure sono quelli di `catalogo.py`. Cambia ciò che un tema scaricato non può chiedere a chi lo installa:
 
 - le schede stanno al loro posto con le impostazioni con cui esce muOS (`impagina(di_serie=True)`), non con le nostre;
-- niente libreria di `scorrimento/` e niente filmati del menu, che muOS legge solo da `theme/override`: la figura sta ferma;
+- niente libreria di `scorrimento/`;
+- i filmati del menu stanno in un pacchetto a parte: muOS li legge solo da `theme/override`, dove un tema non scrive ma un `.muxzip` sì.
+  Senza quel pacchetto, o con i video spenti, la figura sta ferma;
 - ogni console ha una scheda per ciascuno dei nomi con cui si chiama di solito la sua cartella: muOS cerca solo quello;
 - nel tema non c'è niente in italiano. Vedi docs/runbook/pubblicare-il-tema.md.
 """
 import argparse
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 QUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(QUI))
+import animazioni
 import catalogo as c
 import muxthm
 from disegni import scena
@@ -147,12 +152,26 @@ def tema(nome: str, ufficiali: Path) -> muxthm.Voci:
         nuove[f"{misura}/theme.json"] = muxthm.scrivi_json(c.schema(base, v))
         nuove |= c.immagini(v, misura) | {f"{misura}/image/screensaver.mp4": salvaschermo(misura)}
         for voce in c.MENU:
-            nuove[f"{misura}/image/static/muxlaunch/{voce}.png"] = c.file(c.intera(v, c.menu(v, voce)))
+            nuove |= c.figura_menu(v, voce, misura)
         if misura != COMUNI[1]:
             nuove |= {"catalogue/" + n.format("" if misura in COMUNI else f"{misura}/"): x for n, x in schede(v).items()}
     c.impagina()
     nuove |= {n: nuove[f"{COMUNI[0]}/{n}"] for n in ("theme.json", "preview.png", "preview.0.png", "preview.1.png")}
     return [(muxthm.voce(n), dati) for n, dati in nuove.items()]
+
+
+def figure(nome: str) -> muxthm.Voci:
+    """I filmati delle otto figure del menu per ogni schermo. L'Archive Manager di muOS mette `theme/` tra i temi (script/archive/theme.sh)."""
+    v, voci = c.VARIANTI[TEMI[nome]], []
+    with tempfile.TemporaryDirectory() as t:
+        for misura, (misure, *_) in SCHERMI.items():
+            c.impagina(*misure, di_serie=True)
+            for voce in c.MENU:
+                percorso = Path(t) / misura / f"{voce}.mp4"
+                animazioni.filmato(percorso, voce, v, misure[:2], c.ORIGINE, c.SCALA)
+                voci.append((muxthm.voce(f"theme/override/{misura}/muxlaunch/{voce}.mp4"), percorso.read_bytes()))
+    c.impagina()
+    return voci
 
 
 if __name__ == "__main__":
@@ -163,8 +182,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     args.uscita.mkdir(parents=True, exist_ok=True)
     for nome in [args.tema] if args.tema else TEMI:
-        archivio = args.uscita / f"{nome}.muxthm"
-        if archivio.exists():
-            raise SystemExit(f"Archivio già presente: {archivio}")
-        muxthm.scrivi(tema(nome, args.ufficiali), archivio)
-        print(f"{archivio}: {archivio.stat().st_size / 1e6:.1f} MB")
+        archivio_tema = args.uscita / f"{nome}.muxthm"
+        for archivio, contenuto in (archivio_tema, lambda: tema(nome, args.ufficiali)), (muxthm.pacco_filmati(archivio_tema), lambda: figure(nome)):
+            if archivio.exists():
+                raise SystemExit(f"Archivio già presente: {archivio}")
+            muxthm.scrivi(contenuto(), archivio)
+            print(f"{archivio}: {archivio.stat().st_size / 1e6:.1f} MB")

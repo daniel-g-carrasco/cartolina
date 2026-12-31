@@ -577,6 +577,12 @@ def immagini(v: dict, misura: str) -> dict[str, bytes]:
     return nuove
 
 
+def figura_menu(v: dict, voce: str, misura: str) -> dict[str, bytes]:
+    """La pagina del menu con la finestra sul filmato della figura, e la figura ferma che si vede quando il filmato non c'è."""
+    im, fondo = animazioni.piani(intera(v, menu(v, voce)), voce, v["carta"], ORIGINE, SCALA)
+    return {f"{misura}/image/static/muxlaunch/{voce}.png": file(im), f"{misura}/image/wall/muxlaunch/{voce}.png": file(fondo.convert("RGBA"))}
+
+
 def tema(nome: str, base: dict, console: tuple = tuple(SISTEMI)) -> muxthm.Voci:
     v, misura = VARIANTI[nome], f"{LARGO}x{ALTO}"
     testo = muxthm.scrivi_json(schema(base, v))
@@ -596,9 +602,7 @@ def tema(nome: str, base: dict, console: tuple = tuple(SISTEMI)) -> muxthm.Voci:
     nuove[f"{misura}/image/scorrimento/muxlaunch.png"] = file(intera(v, tabella(v, True)).convert("RGBA"))
     nuove |= {f"{misura}/image/scorrimento/{m}.png": nuove[f"{misura}/image/wall/default.png"] for m in DIVISI}
     for voce in MENU:
-        im, fondo = animazioni.piani(intera(v, menu(v, voce)), voce, v["carta"], ORIGINE)
-        nuove[f"{misura}/image/static/muxlaunch/{voce}.png"] = file(im)
-        nuove[f"{misura}/image/wall/muxlaunch/{voce}.png"] = file(fondo.convert("RGBA"))
+        nuove |= figura_menu(v, voce, misura)
     nuove[f"{misura}/image/screensaver.mp4"] = scena.filmato()
     nuove |= {f"{a}.png": nuove[f"{misura}/{a}.png"] for a in ("preview", "preview.0", "preview.1")}
     return [(muxthm.voce(n), dati) for n, dati in nuove.items()]

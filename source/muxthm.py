@@ -57,6 +57,11 @@ def problemi(archivio: Path) -> list[str]:
     return trovati
 
 
+def pacco_filmati(tema: Path) -> Path:
+    """L'archivio con i filmati del menu di un tema pubblicato, accanto al tema: li mette in `theme/override`, dove un tema non scrive."""
+    return tema.with_name(f"{tema.stem} Animated.muxzip")
+
+
 def imposta(schema: dict, chiavi: dict) -> None:
     """Quei valori nello schema di un theme.json; ogni chiave è il percorso con i punti, per esempio font.list.size."""
     for percorso, valore in chiavi.items():
