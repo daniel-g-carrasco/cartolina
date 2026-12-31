@@ -1,7 +1,7 @@
 """Il video di «Cartolina» per il repository pubblico: 1920x1080, 60 fotogrammi al secondo, senza suono.
 
-Tutto viene dagli stessi disegni del tema. Mostra solo ciò che il tema pubblico fa davvero sulla console: nel menu la cornice scivola e la
-figura grande si muove con i tempi dei filmati veri (`animazioni.py`), negli elenchi la fascia salta di riga.
+Tutto viene dagli stessi disegni del tema, con i movimenti e i tempi della console: la figura grande come nei filmati veri (`animazioni.py`),
+cornice, fascia e schede come con l'aggiunta facoltativa di `scorrimento/` (`movimento.py`). Il video dice che è un'aggiunta.
 
   /usr/bin/python3 -B video_cartolina.py USCITA.mp4              tutte le scene, tre alla volta
   /usr/bin/python3 -B video_cartolina.py USCITA.mp4 menu elenco  solo quelle, nell'ordine dato
@@ -23,6 +23,7 @@ from PIL import Image, ImageDraw
 import animazioni
 import cartolina
 import catalogo as c
+import movimento
 from disegni import scena
 
 L, A, FPS = 1920, 1080, 60
@@ -32,8 +33,9 @@ COPRE = 24                                              # fotogrammi del passagg
 CREMA = c.VARIANTI["Catalogo"]
 CHIARO, SCURO = CREMA["foglio"], CREMA["testo"]
 INDIRIZZO = "github.com/daniel-g-carrasco/cartolina"
+AGGIUNTA = "Smooth selection: an optional add-on"
 # (scena, da, a) in secondi dall'inizio della scena
-NELLA_GIF = (("apertura", .3, 4.2), ("menu", .4, 7.4), ("figure", .3, 5.2), ("elenco", 1, 6), ("vetrina", .4, 5), ("colori", .3, 8), ("chiusura", 1.5, 4.5))
+NELLA_GIF = ("apertura", .3, 2.9), ("menu", .4, 4.9), ("menu", 17.3, 21.3), ("elenco", 1, 6), ("colori", .3, 5.3), ("chiusura", 1.5, 4)
 IN_VETRINA = "n64", "dc", "snes", "saturn", "gc", "vectrex", "psp", "genesis", "virtualboy", "ps2", "lynx", "switch"
 
 
@@ -177,32 +179,24 @@ def chiusura():
 
 
 def menu():
-    """Prima riga verso destra, poi giù e ritorno: solo tasti adiacenti, con i tempi di muOS. Su ogni voce il gesto si vede per intero."""
-    v, voci = CREMA, list(c.MENU)
-    ordine = voci[:4] + voci[:3:-1] + voci[:1]
-    pagine = {x: schermata(v, c.barre_menu(v) + c.menu(v, x)) for x in voci}
-    celle = {x: disegna(*c.CELLA, c.cella(v, x, True), K).convert("RGB") for x in voci}
-    larga, alta = (x + 2 * animazioni.SPORGE for x in c.CELLA)
-    cornice = disegna(larga, alta, animazioni.cornice(v, c.CELLA), K)
-    figura_xy = tuple(round(n * K) for n in c.ORIGINE)
-    prima, i, ogni = ordine[0], 0, FPS // animazioni.FPS
-    durate = [(animazioni.ATTESA + animazioni.passi(x) + 3) * ogni for x in ordine]
+    """Prima riga verso destra, poi giù e ritorno: solo tasti adiacenti. Su ogni voce il gesto si vede per intero; poi un giro svelto."""
+    m, voci, ogni = movimento.Menu(CREMA, K), list(c.MENU), FPS // animazioni.FPS
+    giro = voci[:4] + voci[:3:-1] + voci[:1]
+    durate = [(animazioni.ATTESA + animazioni.passi(x) + 3) * ogni for x in giro]
     durate[0] += 30
-    durate[-1] = 40
-    for n, (voce, dura) in enumerate(zip(ordine, durate)):
-        arrivo, partenza = c.posto(voci.index(voce)), c.posto(voci.index(prima))
+    tappe = [*zip(giro, durate[:-1]), *((x, 24) for x in giro[:1] + giro[1:] * 2)]
+    tappe[-1] = tappe[-1][0], 60
+    lento, fine, prima, i = sum(durate[:-1]), sum(n for _, n in tappe), giro[0], 0
+    for n, (voce, dura) in enumerate(tappe):
         for j in range(dura):
-            t = animazioni.curva(j * 1000 / FPS / animazioni.SCATTO_MS) if n else 1
             tela = pieno(mescola(c.MENU[prima][2], c.MENU[voce][2], dolce(j / 14)))
-            pagina = pagine[voce].copy()
             passo = (j - (30 if n == 0 else 0)) // ogni - animazioni.ATTESA
-            if 0 < passo < animazioni.passi(voce):
-                pagina.paste(gesto(voce, passo, v["carta"], K), figura_xy)
-            pagina.paste(celle[voce], tuple(round(z * K) for z in arrivo))
-            x, y = (a + (b - a) * t - animazioni.SPORGE for a, b in zip(partenza, arrivo))
-            pagina.paste(cornice, (round(x * K), round(y * K)), cornice)
-            posa(tela, pagina)
-            didascalia(tela, "Main menu", i, sum(durate))
+            figura = gesto(voce, passo, CREMA["carta"], K) if 0 < passo < animazioni.passi(voce) else None
+            posa(tela, m.quadro(prima, voce, movimento.scatto(j * 1000 / FPS), figura))
+            if i < lento:
+                didascalia(tela, "Main menu", i, lento)
+            else:
+                didascalia(tela, AGGIUNTA, i - lento, fine - lento)
             yield tela
             i += 1
         prima = voce
@@ -238,23 +232,26 @@ def figure():
 
 
 def elenco():
-    v, nomi = CREMA, c.NOMI_CONSOLE
-    inizio, prima_sosta, seconda = 0, nomi.index(c.FACCIATA[1]), nomi.index(c.FACCIATA[0])
-    fondo = {x[0]: c.d.modello(k)[1] for k, x in c.SISTEMI.items()}
-    tempi = []                                          # (console, fotogrammi): accelera, si ferma sulle due di facciata, arriva in fondo
-    for i in range(inizio, len(nomi)):
-        lontano = min(i - inizio, abs(i - prima_sosta), abs(i - seconda), len(nomi) - 1 - i)
-        tempi.append((nomi[i], 84 if i in (prima_sosta, seconda) else 60 if i in (inizio, len(nomi) - 1) else (26, 26, 17, 12)[min(3, lontano)]))
-    i, prima, fine = 0, tempi[0][0], sum(n for _, n in tempi)
-    for nome, quanti in tempi:
-        pagina = schermata(v, c.elenco(v, "Explore", nome))
+    """Piano fino al Dreamcast, e si vede scivolare la fascia; poi a tasto tenuto, dove ogni passo dura quanto la ripetizione, fino al Nintendo 64."""
+    e, tenuto = movimento.Elenco(CREMA, K), 8
+    fondi = {x[0]: c.d.modello(s)[1] for s, x in c.SISTEMI.items()}
+    sosta, ultima = sorted(e.nomi.index(x) for x in c.FACCIATA)
+    piano = [(0, 50), *((i, 30) for i in range(1, sosta)), (sosta, 80)]                         # (riga, fotogrammi)
+    svelto = [*((i, tenuto) for i in range(sosta + 1, ultima - 1)), (ultima - 1, 14), (ultima, 80),
+              *((ultima + i, 30) for i in (1, 2, 1)), (ultima, 80)]
+    i, prima, meta, fine = 0, 0, sum(n for _, n in piano), sum(n for _, n in piano + svelto)
+    for riga, quanti in piano + svelto:
         for j in range(quanti):
-            tela = pieno(mescola(fondo[prima], fondo[nome], dolce((j + 1) / 10)))
-            posa(tela, pagina)
-            didascalia(tela, "Every card: maker, year and one fact", i, fine)
+            t = (j + 1) / tenuto if quanti == tenuto else min(1, movimento.scatto((j + 1) * 1000 / FPS))
+            tela = pieno(mescola(fondi[e.nomi[prima]], fondi[e.nomi[riga]], t))
+            posa(tela, e.quadro(prima, riga, t))
+            if i < meta:
+                didascalia(tela, "Every card: maker, year and one fact", i, meta)
+            else:
+                didascalia(tela, AGGIUNTA, i - meta, fine - meta)
             yield tela
             i += 1
-        prima = nome
+        prima = riga
 
 
 def vetrina():
@@ -342,34 +339,46 @@ def tema_colori(v: dict):
     return {"Catalogo": "Crema", "Catalogo Scuro": "Scura", "Catalogo Grigio": "Grigia", "Catalogo Nero": "Nera"}[next(k for k, x in c.VARIANTI.items() if x is v)]
 
 
+def tratto(j: int, tasti: tuple[int, ...]) -> tuple[int, float]:
+    """Quanti tasti sono già stati premuti al fotogramma `j` e a che punto è il movimento dell'ultimo."""
+    premuti = [x for x in tasti if x <= j]
+    return len(premuti), min(1, movimento.scatto((j - premuti[-1] + 1) * 1000 / FPS)) if premuti else 1
+
+
+def giretto(m, e, j: int, meta: int, passo: int = 20, arrivo: str = c.FACCIATA[0]):
+    """Tre passi nel menu e, da `meta` in poi, tre nell'elenco fino a una console di facciata."""
+    if j < meta:
+        n, t = tratto(j, tuple(range(meta - 3 * passo, meta, passo)))
+        return m.quadro(m.voci[max(0, n - 1)], m.voci[n], t)
+    n, t = tratto(j - meta, tuple(range(passo, 4 * passo, passo)))
+    riga = e.nomi.index(arrivo) - 3 + n
+    return e.quadro(riga - (n > 0), riga, t)
+
+
 def colori():
-    """Lo stesso schermo nei quattro colori: il nastro di ognuno porta il suo."""
-    varianti = [c.VARIANTI[x] for x in cartolina.TEMI.values()]
-    fondi = [c.tinta(v, c.d.modello("n64")[1]) for v in varianti]
-    coppie = [[schermata(v, s) for s in (c.anteprime(v)["preview"], c.anteprime(v)["preview.0"])] for v in varianti]
+    """Lo stesso giro nei quattro colori: il nastro di ognuno porta il suo."""
+    varianti, dura, meta = [c.VARIANTI[x] for x in cartolina.TEMI.values()], 200, 88
     for n, v in enumerate(varianti):
-        for j in range(120):
-            tela = pieno(fondi[n] if n < 3 else "#3548D6")
-            posa(tela, coppie[n][j >= 60])
+        fondo, m, e = c.tinta(v, c.d.modello("n64")[1]) if n < 3 else "#3548D6", movimento.Menu(v, K), movimento.Elenco(v, K)
+        for j in range(dura):
+            tela = pieno(fondo)
+            posa(tela, giretto(m, e, j, meta))
             if n and j < COPRE:
                 passaggio(tela, j / COPRE, True, v["nastro"])
-            elif n < 3 and j >= 120 - COPRE:
-                passaggio(tela, (j - 120 + COPRE) / COPRE, False, varianti[n + 1]["nastro"])
-            didascalia(tela, tema_colori(v), j, 126)
+            elif n < 3 and j >= dura - COPRE:
+                passaggio(tela, (j - dura + COPRE) / COPRE, False, varianti[n + 1]["nastro"])
+            didascalia(tela, tema_colori(v), j, dura + 6)
             yield tela
-    k = 1.24
-    x, y = (L - 2 * round(720 * k)) // 3, (A - 2 * round(480 * k)) // 3
-    x, y = max(x, 24), max(y, -40)
     k = min((L - 3 * 40) / 1440, (A - 3 * 40) / 960)
     w, h = round(720 * k), round(480 * k)
     x0, y0 = (L - 2 * w - 40) // 2, (A - 2 * h - 40) // 2
-    piccole = [schermata(v, c.anteprime(v)["preview.0" if n % 2 else "preview"], k) for n, v in enumerate(varianti)]
-    for j in range(150):
+    coppie = [(movimento.Menu(v, k), movimento.Elenco(v, k)) for v in varianti]
+    for j in range(230):
         tela = pieno("#767676")
-        for n, im in enumerate(piccole):
+        for n, (m, e) in enumerate(coppie):
             t = arriva((j - n * 7) / 26)
             verso = -1 if n % 2 == 0 else 1
-            posa(tela, im, round(x0 + n % 2 * (w + 40) + verso * L * (1 - t)), y0 + n // 2 * (h + 40), 4)
+            posa(tela, giretto(m, e, j, 122), round(x0 + n % 2 * (w + 40) + verso * L * (1 - t)), y0 + n // 2 * (h + 40), 4)
         yield tela
 
 
@@ -377,29 +386,25 @@ def schermi():
     """I cinque schermi con le loro proporzioni, prima il menu e poi un elenco."""
     v, k, righe, quadri = CREMA, .575, (("640x480", "720x480", "720x720"), ("1024x768", "1280x720")), []
     for r, riga in enumerate(righe):
-        misure = [tuple(round(int(z) * k) for z in m.split("x")) for m in riga]
-        x = (L - sum(w for w, _ in misure) - 70 * (len(riga) - 1)) // 2
-        base = 484 if r == 0 else 986
-        for m, (w, h) in zip(riga, misure):
+        larghe = [round(int(m.split("x")[0]) * k) for m in riga]
+        x = (L - sum(larghe) - 70 * (len(riga) - 1)) // 2
+        for m, w in zip(riga, larghe):
             c.impagina(*cartolina.SCHERMI[m][0], di_serie=True)
-            menu_, primo, secondo = c.anteprime(v).values()
-            ims = [disegna(c.LARGO, c.ALTO, c.d.R(0, 0, c.LARGO, c.ALTO, v["carta"]) + s, w / c.LARGO).convert("RGB").resize((w, h), Image.LANCZOS)
-                   for s in (menu_, primo if len(quadri) % 2 else secondo)]
-            quadri.append((m.replace("x", " x "), x, base - h, ims))
+            pagine = movimento.Menu(v, w / c.LARGO), movimento.Elenco(v, w / c.LARGO)
+            quadri.append((m.replace("x", " x "), x, (484, 986)[r] - pagine[1].vuota.height, pagine, c.FACCIATA[len(quadri) % 2]))
             x += w + 70
     c.impagina(720, 480, di_serie=True)
-    fondo = c.d.SENAPE
     for i in range(420):
-        tela = pieno(fondo)
-        for n, (nome, x, y, ims) in enumerate(quadri):
+        tela = pieno(c.d.SENAPE)
+        for n, (nome, x, y, pagine, arrivo) in enumerate(quadri):
             t = arriva((i - 14 - n * 9) / 26)
             if t <= 0:
                 continue
             giu = round((A - y + 40) * (1 - t))
-            scelta = ims[1] if i > 200 + n * 9 else ims[0]
-            posa(tela, scelta, x, y + giu, 4)
+            im = giretto(*pagine, i - n * 9, 200, 30, arrivo)
+            posa(tela, im, x, y + giu, 4)
             etichetta = disegna(300, 44, c.d.T(0, 32, nome, 30, SCURO, "start"))
-            tela.paste(etichetta, (x - 2, y + scelta.height + 6 + giu), etichetta)
+            tela.paste(etichetta, (x - 2, y + im.height + 6 + giu), etichetta)
         yield tela
 
 
@@ -504,12 +509,12 @@ def capitoli(filmato_: Path) -> dict[str, float]:
 
 
 def gif(filmato_: Path, uscita: Path):
-    """I pezzi di `NELLA_GIF` di seguito, 960x540 a 20 fotogrammi al secondo, senza retino: le tinte sono piatte."""
+    """I pezzi di `NELLA_GIF` di seguito, 960x540 a 50 fotogrammi al secondo, il massimo di una GIF, senza retino: le tinte sono piatte."""
     inizi = capitoli(filmato_)
     tratti = [(inizi[n] + a, inizi[n] + b) for n, a, b in NELLA_GIF]
     scelta = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in tratti)
     subprocess.run([animazioni.FFMPEG, "-v", "error", "-y", "-i", filmato_, "-an", "-filter_complex",
-                    f"[0:v]select='{scelta}',setpts=N/{FPS}/TB,fps=20,scale=960:540:flags=area,split[a][b];"
+                    f"[0:v]select='{scelta}',setpts=N/{FPS}/TB,fps=50,scale=960:540:flags=area,split[a][b];"
                     "[a]palettegen=max_colors=128:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", uscita], check=True)
     print(f"{uscita}: {sum(b - a for a, b in tratti):.1f} s, {uscita.stat().st_size / 1e6:.1f} MB")
 

@@ -1,0 +1,6 @@
+# Menu di muOS 2612 stabile (d6fe7afd8) sulla RG34XX SP. Colonne: file, sha256, build-id
+/opt/muos/frontend/lib/libmuxcom.so	c66e92b1ed8d7c22e674d8ae0cf4eb204192a8e569080c8e3524ddbe066b0bdf	41d85c50d77f2492793094728470542b3b70ac68
+/opt/muos/frontend/lib/libmuxmod.so	e7add0fd801f63c99fd1d8f4e888b195545f8a782fb4e82b919e0f02e7650b8d	fbbf79e239247c9d0942ac0b404f85ece3c3a182
+/opt/muos/frontend/lib/libmuxshare.so	da55009f68b6017c2703f7168637d0d174b2edae3649bd8b4b037b11ba1b249f	0a765c91c3801648385d5a1bdffbaaf4ad8f11df
+/opt/muos/frontend/lib/libui.so	9b1de7f5b723bb1455465ef02adf6cff85a25279104047d7f60bfb1a1a4b22de	09ca51784b4728bcde5b39caf1c96075ad388d5e
+/opt/muos/frontend/module/muxfrontend	70a4b7acecb0e9dab1c52133e6335de27f8c2386ae7a686fc954f465e44ee840	b6cddcb06e7c32e723db3e300448a99f142d2943

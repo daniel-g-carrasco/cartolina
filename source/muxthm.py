@@ -15,10 +15,10 @@ VOCI_MAX, VOCE_MAX, TOTALE_MAX, RAPPORTO_MAX = 16384, 536870912, 2147483648, 100
 Voci = list[tuple[zipfile.ZipInfo, bytes]]
 
 
-def voce(nome: str) -> zipfile.ZipInfo:
-    """Una voce nuova come quelle delle release: file normale Unix, 0644 (senza tipo muOS non la conta)."""
+def voce(nome: str, modo: int = 0o644) -> zipfile.ZipInfo:
+    """Una voce nuova come quelle delle release: file normale Unix (senza tipo muOS non la conta)."""
     i = zipfile.ZipInfo(nome, time.localtime()[:6])
-    i.create_system, i.external_attr, i.compress_type = 3, (stat.S_IFREG | 0o644) << 16, zipfile.ZIP_DEFLATED
+    i.create_system, i.external_attr, i.compress_type = 3, (stat.S_IFREG | modo) << 16, zipfile.ZIP_DEFLATED
     return i
 
 

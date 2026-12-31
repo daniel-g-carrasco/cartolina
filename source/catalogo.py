@@ -508,37 +508,47 @@ def schermata(v: dict, nome: str) -> str:
     return getattr(sistema, nome)(v, LARGO, ALTO)
 
 
-def barre(v, titolo, tasti, conto=""):
+def barre(v, titolo, tasti):
     s = d.T(16, 32, titolo, 27, v["testo"], "start") + d.T(LARGO - X0, 32, "20:26", 27, v["testo"], "end")
     x = 16
     for lettera, nome in tasti:
         s += (d.C(x + 11, ALTO - 22, 12, v["testo"]) + d.T(x + 11, ALTO - 16, lettera, 17, v["carta"])
               + d.T(x + 30, ALTO - 14, nome, 23, v["testo"], "start", 500))
         x += 52 + 12.2 * len(nome)
-    return s + (d.T(LARGO - X0, ALTO - 14, conto, 23, v["testo"], "end", 500) if conto else "")
+    return s
 
 
 def barre_menu(v):
     return barre(v, "Main Menu", (("A", "Select"),))
 
 
-def pagina(scelto: str) -> tuple[list[str], str]:
-    """Le voci che muOS mostra con `scelto` accesa, che sta al centro finché può, e il conto in basso."""
-    dove = NOMI_CONSOLE.index(scelto)
-    prima = max(0, min(dove - RIGHE // 2, len(NOMI_CONSOLE) - RIGHE))
-    return NOMI_CONSOLE[prima:prima + RIGHE], f"{dove + 1}/{len(NOMI_CONSOLE)}"
+def prima_riga(scelta_: int, quante: int) -> int:
+    """La prima voce in alto: quella scelta sta al centro finché può (nav.c)."""
+    return max(0, min(scelta_ - RIGHE // 2, quante - RIGHE))
+
+
+def riga(v: dict, nome: str, accesa: bool) -> str:
+    """Una riga degli elenchi, con l'origine nel suo angolo."""
+    larga = ELENCO - X0 - 2 * FILO
+    return ((d.R(0, 0, larga, RIGA, scelta(v)[0]) if accesa else d.R(0, RIGA - 1, larga, 1, v["riga"]))
+            + d.T(14, RIGA / 2 + 9.5, nome, 27, scelta(v)[1] if accesa else v["testo"], "start", 500))
+
+
+def conto(v: dict, scelto: str) -> str:
+    """A che punto dell'elenco si è, in basso a destra."""
+    return d.T(LARGO - X0, ALTO - 14, f"{NOMI_CONSOLE.index(scelto) + 1}/{len(NOMI_CONSOLE)}", 23, v["testo"], "end", 500)
+
+
+def pagina_elenco(v: dict, titolo: str) -> str:
+    """L'elenco delle console senza ciò che cambia con la scelta: righe, scheda e conto."""
+    return barre(v, titolo, (("A", "Open"), ("B", "Back"))) + sfondo_diviso(v)
 
 
 def elenco(v, titolo, scelto):
-    nomi, conto = pagina(scelto)
-    s = barre(v, titolo, (("A", "Open"), ("B", "Back")), conto) + sfondo_diviso(v)
-    for i, nome in enumerate(nomi):
-        y, su = Y0 + FILO + i * RIGA, nome == scelto
-        s += (d.R(X0 + FILO, y, ELENCO - X0 - 2 * FILO, RIGA, scelta(v)[0]) if su
-              else d.R(X0 + FILO, y + RIGA - 1, ELENCO - X0 - 2 * FILO, 1, v["riga"]))
-        s += d.T(X0 + FILO + 14, y + RIGA / 2 + 9.5, nome, 27, scelta(v)[1] if su else v["testo"], "start", 500)
+    prima = prima_riga(NOMI_CONSOLE.index(scelto), len(NOMI_CONSOLE))
+    righe = "".join(d.G(X0 + FILO, Y0 + FILO + i * RIGA, riga(v, nome, nome == scelto)) for i, nome in enumerate(NOMI_CONSOLE[prima:prima + RIGHE]))
     console = next(k for k, x in SISTEMI.items() if x[0] == scelto)
-    return s + d.G(SCHEDA, Y0, scheda_console(v, console))
+    return pagina_elenco(v, titolo) + conto(v, scelto) + righe + d.G(SCHEDA, Y0, scheda_console(v, console))
 
 
 def anteprime(v: dict) -> dict[str, str]:
@@ -577,6 +587,11 @@ def immagini(v: dict, misura: str) -> dict[str, bytes]:
     return nuove
 
 
+def menu_acceso(v: dict, misura: str) -> dict[str, bytes]:
+    """Il menu con tutti i colori, per la libreria di `scorrimento/`: la cornice lo scopre dove passa. muOS da solo non lo guarda."""
+    return {f"{misura}/image/scorrimento/muxlaunch.png": file(intera(v, tabella(v, True)).convert("RGBA"))}
+
+
 def figura_menu(v: dict, voce: str, misura: str) -> dict[str, bytes]:
     """La pagina del menu con la finestra sul filmato della figura, e la figura ferma che si vede quando il filmato non c'è."""
     im, fondo = animazioni.piani(intera(v, menu(v, voce)), voce, v["carta"], ORIGINE, SCALA)
@@ -597,9 +612,8 @@ def tema(nome: str, base: dict, console: tuple = tuple(SISTEMI)) -> muxthm.Voci:
             nuove[f"catalogue/{dove}/box/{cosa}.png"] = im
     altra = immagine_scheda(v, scheda_voce(v, "explore"))
     nuove |= {f"catalogue/{dove}/box/default.png": altra for dove in ("Folder", "Collection")}
-    # Le immagini di `scorrimento/`: il menu con tutti i colori e, per gli elenchi vuoti, che hanno un messaggio al centro
-    # dello schermo a cavallo del riquadro stretto, il riquadro intero
-    nuove[f"{misura}/image/scorrimento/muxlaunch.png"] = file(intera(v, tabella(v, True)).convert("RGBA"))
+    nuove |= menu_acceso(v, misura)
+    # Sempre per la libreria: gli elenchi vuoti hanno un messaggio al centro dello schermo, a cavallo del riquadro stretto. Qui è intero
     nuove |= {f"{misura}/image/scorrimento/{m}.png": nuove[f"{misura}/image/wall/default.png"] for m in DIVISI}
     for voce in MENU:
         nuove |= figura_menu(v, voce, misura)

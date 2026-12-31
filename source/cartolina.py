@@ -6,7 +6,7 @@ Uso: /usr/bin/python3 -IB cartolina.py <opt/muos/share/theme/MustardOS della 261
 Disegni, colori e misure sono quelli di `catalogo.py`. Cambia ciò che un tema scaricato non può chiedere a chi lo installa:
 
 - le schede stanno al loro posto con le impostazioni con cui esce muOS (`impagina(di_serie=True)`), non con le nostre;
-- niente libreria di `scorrimento/`;
+- la libreria di `scorrimento/` è un'applicazione a parte (`scorrimento/applicazione.py`): il tema porta solo l'immagine che le serve;
 - i filmati del menu stanno in un pacchetto a parte: muOS li legge solo da `theme/override`, dove un tema non scrive ma un `.muxzip` sì.
   Senza quel pacchetto, o con i video spenti, la figura sta ferma;
 - ogni console ha una scheda per ciascuno dei nomi con cui si chiama di solito la sua cartella: muOS cerca solo quello;
@@ -150,7 +150,7 @@ def tema(nome: str, ufficiali: Path) -> muxthm.Voci:
         c.impagina(*misure, di_serie=True)
         base = json.loads((ufficiali / misura / "theme.json").read_text())
         nuove[f"{misura}/theme.json"] = muxthm.scrivi_json(c.schema(base, v))
-        nuove |= c.immagini(v, misura) | {f"{misura}/image/screensaver.mp4": salvaschermo(misura)}
+        nuove |= c.immagini(v, misura) | c.menu_acceso(v, misura) | {f"{misura}/image/screensaver.mp4": salvaschermo(misura)}
         for voce in c.MENU:
             nuove |= c.figura_menu(v, voce, misura)
         if misura != COMUNI[1]:

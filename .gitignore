@@ -1,4 +1,6 @@
 __pycache__/
 build/
+source/scorrimento/uscita/
 *.muxthm
 *.muxzip
+*.muxapp
