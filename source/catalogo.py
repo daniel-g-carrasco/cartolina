@@ -28,17 +28,20 @@ import json
 import sys
 from pathlib import Path
 
+from PIL import ImageFont
+
 QUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(QUI))
 import animazioni
 import carattere
+import cartelle
 import disegni as d
 import muxthm
 from disegni import scena, sistema, voci
 
 COLONNE = 4
 ETICHETTA = 34                                          # la fascia col nome, in fondo alla cella
-DATO = 38
+DATO, CORPO_DATO, ORLO_DATO = 38, 23, 12               # le righe sotto la figura delle schede: altezza, carattere, distanza dal contorno
 # lunghezze di theme.json: si scrivono a 480 punti d'altezza e si moltiplicano per la scala dello schermo
 LUNGHE = {"size", "panel_size", "font_size", "left", "right", "top", "bottom", "height", "width", "x", "y", "y_pos", "spacing", "radius", "around", "side",
           "padding", "border_width", "padding_top", "main", "selected"}
@@ -49,12 +52,10 @@ def impagina(larga: int = 720, alta: int = 480, scala: float = 1, tavola: int = 
 
     Le misure del disegno sono a scala 1, cioè per uno schermo alto 480; moltiplicate per SCALA danno punti interi.
     `di_serie`: la scheda sta al suo posto con le impostazioni con cui esce muOS. Il margine delle copertine lì vale
-    altezza × 15 / 400 su tutti i lati, quindi riquadri e schede si staccano di altrettanto anche sopra e sotto. Elenco e
-    scheda stanno in un riquadro solo, con il bordo in comune: muOS scrive il messaggio degli elenchi vuoti in mezzo allo
-    schermo, e le copertine di chi installa il tema hanno misure qualsiasi.
+    altezza × 15 / 400 su tutti i lati, quindi riquadri e schede si staccano di altrettanto anche sopra e sotto.
     """
-    global LARGO, ALTO, SCALA, TESTATA, PIEDE, RIGHE, RIGA, X0, X1, Y0, FILO, Y1, STACCO, UNITO
-    global TAVOLA_W, TAVOLA_H, FIGURA_H, SCHEDA, ELENCO, ALTO_MENU, TABELLA, CELLA, ORIGINE
+    global LARGO, ALTO, SCALA, TESTATA, PIEDE, RIGHE, RIGA, X0, X1, Y0, FILO, Y1, STACCO
+    global TAVOLA_W, TAVOLA_H, FIGURA_H, SCHEDA, ELENCO, VETRINA, ELENCO_STRETTO, ALTO_MENU, TABELLA, CELLA, ORIGINE
 
     def punti(n): return round(n * scala)
     def misura(n): return n if scala == 1 else n / scala
@@ -79,8 +80,9 @@ def impagina(larga: int = 720, alta: int = 480, scala: float = 1, tavola: int = 
     TAVOLA_W, TAVOLA_H = misura(punti(tavola)), misura(2 * filo + righe * riga)     # la scheda: tutta la zona a destra dell'elenco
     FIGURA_H = TAVOLA_H - 2 * FILO - 2 * DATO
     SCHEDA = misura(larga - lato - punti(tavola))       # dove comincia la scheda e dove finisce l'elenco, a filo esterno
-    UNITO = di_serie
-    ELENCO = misura(larga - lato - punti(tavola) + (filo if UNITO else -punti(10)))
+    ELENCO = misura(larga - lato - punti(tavola) - punti(10))
+    VETRINA = misura(larga - lato - 2 * filo - int(larga * .45))                    # le anteprime di temi e loghi sono larghe al più il 45 % dello schermo
+    ELENCO_STRETTO = VETRINA - misura(punti(10))
     sopra = punti(141) + max(0, (punti(TAVOLA_H) - punti(393)) * 2 // 5)            # nel menu principale, la parte sopra la tabella
     sopra += (2 * filo + righe * riga - sopra) % 2      # celle di punti interi
     ALTO_MENU, TABELLA = misura(sopra), misura(testata + 2 + stacco + sopra)
@@ -91,6 +93,7 @@ def impagina(larga: int = 720, alta: int = 480, scala: float = 1, tavola: int = 
 impagina()
 # `font` è il carattere di finestre, aiuti e messaggi, che muOS scrive grandi come gli elenchi: si rimpicciolisce nel file
 CARATTERI = {"font": "500-Medium", "font/panel": "500-Medium", "font/header": "600-Semi", "font/footer": "500-Medium"}
+CORPO, CORPO_TASTI = 27, 23                             # elenchi e scritte dei tasti nel piede
 FINESTRE = 24 / 27, 27 / 27                             # 24 punti invece di 27, righe di 27: «More» con otto scelte ci sta
 
 # impostazioni di muOS che il tema dà per scontate, in /opt/muos/config
@@ -98,7 +101,7 @@ IMPOSTAZIONI = {
     "visual/boxartalign": 8,                            # copertine a destra, a metà altezza
     "visual/boxartscale": 40,                           # larghe al più il 40% dello schermo: TAVOLA_W ci sta senza ritocchi
     "visual/boxartpadding": 15,                         # 15/400 di TAVOLA_H: fino a X1
-    "visual/savescreenshot": 0,                         # History mostra le copertine: le foto dei salvataggi non passano il 42%
+    "visual/savescreenshot": 2,                         # History mostra l'ultimo salvataggio, nella scheda che fa la libreria
     # video_wallpaper resta una preferenza del giocatore (anche nei profili di accessibilità).
     "visual/name": 3,                                   # titoli senza regioni e sigle, che nella riga non entravano
     "visual/selectionanimation": 0,                     # nessuno scossone sulla riga scelta
@@ -265,8 +268,14 @@ SCHERMATE = {"bootlogo": "accensione", "load": "caricamento", "splash": "caricam
              "shutdown": "spegnimento", "charge": "ricarica", "wall/muxcharge": "ricarica", "wall/muxmessage": "messaggio"}
 # Le mostra il boot. Solo BMP: un PNG muOS lo compone su un fondo nero, che ImageMagick salva in grigio, e i colori si perdono
 A_SPENTO = ("bootlogo", "charge")
-DIVISI = ("muxplore", "muxcollect", "muxhistory")
-
+# Le schermate con l'elenco in una scheda e una figura in un'altra, e i loro sfondi. `<schermata>.png` lo mette muOS, che `/default.png` lo guarda solo in
+# Explore, quando la cartella non è vuota. Gli altri li mette la libreria di `scorrimento/`: `/vuoto` a elenco vuoto, perché il messaggio di muOS sta in mezzo allo
+# schermo e senza la libreria attraversa il bordo dell'elenco; `/default` con le voci; `/lookup` sulle voci di Search che non sono giochi.
+VETRINE = ("muxtheme", "muxthemedown", "muxlogo")       # l'anteprima è larga quasi metà schermo
+DIVISI = {m: {"": "diviso", "/vuoto": "intero"} for m in ("muxcollect", "muxhistory", "muxactivity", "muxshot")} | {
+    m: {"": "vetrina" if m == "muxlogo" else "temi", "/vuoto": "intero"} for m in VETRINE} | {
+    "muxplore": {"": "intero", "/default": "diviso"}, "muxsearch": {"": "diviso", "/lookup": "cerca"}, "muxactdetail": {"": "diviso"},
+    "muxactglobal": {"": "diviso", "/default": "intero"}}    # il riepilogo ha nomi lunghi: con la libreria sta a tutta larghezza
 
 # ---------- theme.json
 
@@ -332,13 +341,28 @@ def scalate(chiavi: dict, dentro: str = "") -> dict:
     return {k: valore(f"{dentro}.{k}" if dentro else k, x) for k, x in chiavi.items()}
 
 
+def caratteri() -> dict[str, bytes]:
+    nuovi = {f"{c}/default.ttf": (QUI / f"Jost-{peso}.ttf").read_bytes() for c, peso in CARATTERI.items()}
+    return nuovi | {"font/default.ttf": carattere.ritocca(nuovi["font/default.ttf"], *FINESTRE)}
+
+
+def alto_contatore() -> float:
+    """Da dove far cominciare il contatore («1/26») perché poggi sulla stessa riga delle scritte dei tasti.
+
+    muOS mette quelle a metà del piede, un punto o due più su, e il contatore a partire dall'alto, con il carattere delle finestre.
+    Con una distanza fissa le cifre stavano da 4 a 10 punti più in alto, secondo lo schermo (foto dei cinque formati, 31/12/2026)."""
+    def altezze(quale, corpo): return ImageFont.truetype(io.BytesIO(caratteri()[f"{quale}/default.ttf"]), round(corpo * SCALA)).getmetrics()
+    (su, giu), (cifre, _) = altezze("font/footer", CORPO_TASTI), altezze("font", CORPO)
+    return ALTO - PIEDE / 2 + ((su - giu) / 2 - 1.7 - cifre) / SCALA - 4
+
+
 def schema(base: dict, v: dict) -> dict:
     t = copy.deepcopy(base)
     s = t["scheme"]
     if "height" in s.get("misc", {}).get("content", {}).get("item", {}):       # la 2612 la fissa a 1280x720
         s["misc"]["content"]["item"]["height"] = round(RIGA * SCALA)
     muxthm.imposta(s, scalate({
-        "font.list.size": 27, "font.header.size": 27, "font.footer.size": 23, "font.panel_size": 26,
+        "font.list.size": CORPO, "font.header.size": CORPO, "font.footer.size": CORPO_TASTI, "font.panel_size": 26,
         "font.list.pad.left": 14, "font.list.pad.right": 12,
         "status.align": 1, "status.padding.left": 0, "status.padding.right": X0,
         "date.alpha": 255, "date.align": 3, "date.padding.left": 10, "date.padding.right": 0, "date.status_position": 9,
@@ -363,7 +387,7 @@ def schema(base: dict, v: dict) -> dict:
         "bar.progress.width": X1 - X0 - 87,  # così l'altoparlante cade sotto le icone delle righe
         "roll.text_alpha": 255, "roll.radius": 0, "roll.select.radius": 0, "roll.border": {"alpha": 255, "radius": 0},
         # il contatore sta nel piede, a destra
-        "counter.alignment": 2, "counter.padding": {"around": 4, "side": X0 - 4, "top": ALTO - PIEDE - 4},
+        "counter.alignment": 2, "counter.padding": {"around": 4, "side": X0 - 4, "top": alto_contatore()},
         "counter.border.alpha": 0, "counter.radius": 0, "counter.background_alpha": 0,
         "counter.text_alpha": 255, "counter.text_fade_time": 0,
         "misc.content.item.count": RIGHE, "misc.content.item.spacing": 0, "misc.content.height": RIGHE * RIGA,
@@ -375,8 +399,16 @@ def schema(base: dict, v: dict) -> dict:
                  | {f"{x}.shadow.alpha_focus": 0 for x in ("dialogue", "keyboard.item")})
     colora(s, v)
     senza_glifi = {"default": {"glyph": {"alpha": 0, "pad": {"left": 14}}}, "focus": {"glyph": {"alpha": 0}}}
-    diviso = scalate({"misc": {"content": {"width": ELENCO - X0 - 2 * FILO}}, "list": senza_glifi})
-    t["modules"] = {m: {"scheme": copy.deepcopy(diviso)} for m in DIVISI}
+    # Nell'Activity Tracker l'icona, trasparente e lunga quanto la riga, è il posto dove la libreria scrive il tempo di gioco
+    lunga = {"glyph": {"alpha": 255, "recolour_alpha": 0, "pad": {"left": 14}}}
+    t["modules"] = {}
+    for m in DIVISI:
+        suo = {"misc": {"content": {"width": fine_elenco(m) - X0 - 2 * FILO}}, "list": senza_glifi}
+        if m == "muxactivity":
+            suo |= {"glyph": {"list": -1}, "list": {"default": lunga, "focus": lunga}}
+        if m in VETRINE:                                # muOS appoggia l'anteprima in basso a destra, alta al più il 45 % dello schermo
+            suo["image_list"] = {"pad": {"right": LARGO - X1 + FILO, "bottom": ALTO - Y1 + (Y1 - Y0 - .45 * ALTO) / 2}}
+        t["modules"][m] = {"scheme": copy.deepcopy(scalate(suo))}
     # «207.64 GB / 220.87 GB (94%)» deve stare in mezza riga
     t["modules"]["muxspace"] = {"scheme": scalate({"font": {"list": {"size": 23}}})}
     if sopra_il_nero(v) is not v:
@@ -465,14 +497,21 @@ def acceso(v: dict, voce: str) -> str:
     return d.G(x, y, cella(v, voce, True)) + d.G(x - animazioni.SPORGE, y - animazioni.SPORGE, animazioni.cornice(v, CELLA))
 
 
-def scheda(v: dict, figura: str, fondo: str, righe: tuple = ()) -> str:
-    """La figura sul suo fondo e due righe di dati sotto, dentro il contorno. L'origine della figura è l'interno."""
-    larga = TAVOLA_W - 2 * FILO
-    s = d.R(0, 0, larga, TAVOLA_H - 2 * FILO, v["foglio"]) + d.R(0, 0, larga, FIGURA_H, fondo) + figura
+def scritta(v: dict, x: float, y: float, s: str, dato: bool, ancora: str = "start") -> str:
+    """Una scritta nella riga di dati che comincia a `y`: il nome del dato, più tenue, o il dato."""
+    return d.T(x, y + 28, s, CORPO_DATO, v["testo" if dato else "spento"], ancora, 500)
+
+
+def scheda(v: dict, figura: str, fondo: str, righe: tuple = (), alta: float = 0) -> str:
+    """La figura sul suo fondo e due righe di dati sotto, dentro il contorno. L'origine della figura è l'interno.
+
+    Senza fondo il posto della figura resta trasparente; `alta` è l'altezza del fondo, se non è quella di sempre."""
+    larga, da = TAVOLA_W - 2 * FILO, 0 if fondo else FIGURA_H
+    s = d.R(0, da, larga, TAVOLA_H - 2 * FILO - da, v["foglio"]) + (d.R(0, 0, larga, alta or FIGURA_H, fondo) if fondo else "") + figura
     for i, (a, b) in enumerate(righe):
         y = FIGURA_H + i * DATO
         s += d.R(0, y, larga, 1 if i else FILO, v["riga"] if i else v["testo"])
-        s += d.T(12, y + 28, a, 23, v["spento"], "start", 500) + d.T(larga - 12, y + 28, b, 23, v["testo"], "end", 500)
+        s += scritta(v, ORLO_DATO, y, a, False) + scritta(v, larga - ORLO_DATO, y, b, True, "end")
     return d.G(FILO, FILO, s) + riquadro(v, 0, 0, TAVOLA_W, TAVOLA_H, False)
 
 
@@ -492,16 +531,45 @@ def scheda_console(v: dict, sistema_: str, righe: tuple = ()) -> str:
                   tinta(v, d.modello(sistema_)[1]), righe or dati(sistema_))
 
 
-def scheda_voce(v: dict, voce: str, righe: tuple = ()) -> str:
-    """Una scheda con la figura di una voce del menu al posto della console."""
-    lato = 204
-    return scheda(v, d.G(TAVOLA_W / 2 - FILO - lato / 2, FIGURA_H / 2 - lato / 2, getattr(voci, voce)(), lato / 300),
-                  tinta(v, "#8A8375"), righe)
+def scheda_voce(v: dict, voce: str, righe: tuple = (), piena: bool = False) -> str:
+    """Una scheda con la figura di una voce del menu al posto della console; `piena` se sotto non ci va mai niente."""
+    lato, alta = 204, TAVOLA_H - 2 * FILO if piena else FIGURA_H
+    return scheda(v, d.G(TAVOLA_W / 2 - FILO - lato / 2, alta / 2 - lato / 2, getattr(voci, voce)(), lato / 300),
+                  tinta(v, "#8A8375"), righe, alta)
+
+
+def fine_elenco(schermata_: str) -> float:
+    return ELENCO_STRETTO if schermata_ in VETRINE else ELENCO
 
 
 def sfondo_diviso(v: dict) -> str:
     """Solo il riquadro dell'elenco: la scheda si porta dietro il suo contorno."""
-    return riquadro(v, X0, Y0, X1 if UNITO else ELENCO, Y1)
+    return riquadro(v, X0, Y0, ELENCO, Y1)
+
+
+def sfondo_vetrina(v: dict, dentro: str = "") -> str:
+    """L'elenco e il riquadro per l'anteprima, che è di un altro tema o un logo e non ha contorno."""
+    return (riquadro(v, X0, Y0, ELENCO_STRETTO, Y1) + d.R(VETRINA, Y0, X1 - VETRINA, Y1 - Y0, tinta(v, "#8A8375")) + dentro
+            + riquadro(v, VETRINA, Y0, X1, Y1, False))
+
+
+def sfondo_temi(v: dict) -> str:
+    """Dietro l'anteprima quattro schermi piccoli, uno per variante: si vedono solo sulle voci che non sono un tema, come «Theme Download»."""
+    larga, alta, stacco = 90, 60, 14
+    s = ""
+    for i, altra in enumerate(VARIANTI.values()):
+        fondo, testo = altra["carta"], altra["testo"]
+        schermo = d.R(0, 0, larga, alta, fondo) + d.cornice(1, 1, larga - 2, alta - 2, testo, 2)
+        for x, w in ((8, 42), (54, 28)):
+            schermo += d.R(x, 10, w, 40, altra["foglio"]) + d.cornice(x + .5, 10.5, w - 1, 39, testo, 1)
+        schermo += d.R(9, 20, 40, 9, scelta(altra)[0]) + d.R(55, 11, 26, 26, tinta(altra, d.PETROLIO)) + d.R(55, 37, 26, 1, testo)
+        s += d.G((X1 + VETRINA) / 2 - larga - stacco / 2 + (larga + stacco) * (i % 2), (Y0 + Y1) / 2 - alta - stacco / 2 + (alta + stacco) * (i // 2), schermo)
+    return sfondo_vetrina(v, s)
+
+
+def sfondo_intero(v: dict) -> str:
+    """Un riquadro solo: gli elenchi senza scheda e quelli vuoti, che hanno il messaggio di muOS in mezzo allo schermo."""
+    return riquadro(v, X0, Y0, X1, Y1)
 
 
 def schermata(v: dict, nome: str) -> str:
@@ -514,7 +582,7 @@ def barre(v, titolo, tasti):
     for lettera, nome in tasti:
         s += (d.C(x + 11, ALTO - 22, 12, v["testo"]) + d.T(x + 11, ALTO - 16, lettera, 17, v["carta"])
               + d.T(x + 30, ALTO - 14, nome, 23, v["testo"], "start", 500))
-        x += 52 + 12.2 * len(nome)
+        x += 46 + d.tracciato(nome, 500)[1] * 23 / 100
     return s
 
 
@@ -522,33 +590,35 @@ def barre_menu(v):
     return barre(v, "Main Menu", (("A", "Select"),))
 
 
-def prima_riga(scelta_: int, quante: int) -> int:
+def prima_riga(scelta_: int, quante: int, righe: int | None = None) -> int:
     """La prima voce in alto: quella scelta sta al centro finché può (nav.c)."""
-    return max(0, min(scelta_ - RIGHE // 2, quante - RIGHE))
+    righe = righe or RIGHE
+    return max(0, min(scelta_ - righe // 2, quante - righe))
 
 
-def riga(v: dict, nome: str, accesa: bool) -> str:
-    """Una riga degli elenchi, con l'origine nel suo angolo."""
-    larga = ELENCO - X0 - 2 * FILO
+def riga(v: dict, nome: str, accesa: bool, dato: str = "") -> str:
+    """Una riga degli elenchi, con l'origine nel suo angolo; `dato` sta in fondo, come i tempi dell'Activity Tracker."""
+    larga, colore = ELENCO - X0 - 2 * FILO, scelta(v)[1] if accesa else v["testo"]
     return ((d.R(0, 0, larga, RIGA, scelta(v)[0]) if accesa else d.R(0, RIGA - 1, larga, 1, v["riga"]))
-            + d.T(14, RIGA / 2 + 9.5, nome, 27, scelta(v)[1] if accesa else v["testo"], "start", 500))
+            + d.T(14, RIGA / 2 + 9.5, nome, 27, colore, "start", 500) + d.T(larga - 12, RIGA / 2 + 9.5, dato, 27, colore, "end", 500))
 
 
-def conto(v: dict, scelto: str) -> str:
+def conto(v: dict, i: int, quante: int) -> str:
     """A che punto dell'elenco si è, in basso a destra."""
-    return d.T(LARGO - X0, ALTO - 14, f"{NOMI_CONSOLE.index(scelto) + 1}/{len(NOMI_CONSOLE)}", 23, v["testo"], "end", 500)
+    return d.T(LARGO - X0, ALTO - 14, f"{i + 1}/{quante}", 23, v["testo"], "end", 500)
 
 
-def pagina_elenco(v: dict, titolo: str) -> str:
-    """L'elenco delle console senza ciò che cambia con la scelta: righe, scheda e conto."""
-    return barre(v, titolo, (("A", "Open"), ("B", "Back"))) + sfondo_diviso(v)
+def pagina_elenco(v: dict, titolo: str, tasti: tuple = (("A", "Open"), ("B", "Back"))) -> str:
+    """Un elenco senza ciò che cambia con la scelta: righe, scheda e conto."""
+    return barre(v, titolo, tasti) + sfondo_diviso(v)
 
 
 def elenco(v, titolo, scelto):
-    prima = prima_riga(NOMI_CONSOLE.index(scelto), len(NOMI_CONSOLE))
+    scelta_, quante = NOMI_CONSOLE.index(scelto), len(NOMI_CONSOLE)
+    prima = prima_riga(scelta_, quante)
     righe = "".join(d.G(X0 + FILO, Y0 + FILO + i * RIGA, riga(v, nome, nome == scelto)) for i, nome in enumerate(NOMI_CONSOLE[prima:prima + RIGHE]))
     console = next(k for k, x in SISTEMI.items() if x[0] == scelto)
-    return pagina_elenco(v, titolo) + conto(v, scelto) + righe + d.G(SCHEDA, Y0, scheda_console(v, console))
+    return pagina_elenco(v, titolo) + conto(v, scelta_, quante) + righe + d.G(SCHEDA, Y0, scheda_console(v, console))
 
 
 def anteprime(v: dict) -> dict[str, str]:
@@ -561,8 +631,7 @@ def identita(nome: str, crediti: str) -> dict[str, bytes]:
     """Nome, versione, crediti e caratteri: ciò che non dipende dallo schermo."""
     nuove = {"name.txt": f"{nome}\n".encode(), "version.txt": b"2612\n", "credits.txt": crediti.encode(),
              "font/OFL.txt": (QUI / "Jost-OFL.txt").read_bytes()}
-    nuove |= {f"{c}/default.ttf": (QUI / f"Jost-{peso}.ttf").read_bytes() for c, peso in CARATTERI.items()}
-    nuove["font/default.ttf"] = carattere.ritocca(nuove["font/default.ttf"], *FINESTRE)
+    nuove |= caratteri()
     return nuove
 
 
@@ -571,25 +640,75 @@ def immagini(v: dict, misura: str) -> dict[str, bytes]:
     from PIL import Image
     spessa = round(animazioni.SPESSA * SCALA)
     nuove = {"menu/muxlaunch/mascot.png": file(animazioni.immagine_cornice(v, tuple(round(x * SCALA) for x in CELLA), spessa)),
-             "wall/muxlaunch.png": file(intera(v, "")), "wall/default.png": file(intera(v, riquadro(v, X0, Y0, X1, Y1)))}
+             "wall/muxlaunch.png": file(intera(v, "")), "wall/default.png": file(intera(v, sfondo_intero(v)))}
     for voce in MENU:
         nuove[f"grid/muxlaunch/{voce}.png"] = file(d.png(d.foglio(*CELLA, cella(v, voce, True)), SCALA).convert("RGB"))
-    diviso = file(intera(v, sfondo_diviso(v)))
-    nuove |= {f"wall/{m}.png": diviso for m in DIVISI}
+    sfondi = {"intero": nuove["wall/default.png"], "diviso": file(intera(v, sfondo_diviso(v))), "vetrina": file(intera(v, sfondo_vetrina(v))),
+              "temi": file(intera(v, sfondo_temi(v))),
+              "cerca": file(intera(v, sfondo_diviso(v) + d.G(SCHEDA, Y0, scheda_voce(v, "explore", piena=True))))}
+    nuove |= {f"wall/{m}{dove}.png": sfondi[quale] for m, quali in DIVISI.items() for dove, quale in quali.items()}
     for schermo, disegno in SCHERMATE.items():
         im = intera(v, schermata(v, disegno))
         formato = "BMP" if schermo in A_SPENTO else "PNG"
         nuove[f"{schermo}.{formato.lower()}"] = file(im, formato)
     nuove = {f"{misura}/image/{n}": x for n, x in nuove.items()}
+    nuove[f"{misura}/glyph/muxactivity/rom.png"] = riga_trasparente()
     for anteprima, s in anteprime(v).items():
         im = intera(v, s)
         nuove[f"{misura}/{anteprima}.png"] = file(im.resize([round(x * .45) for x in im.size], Image.LANCZOS))
     return nuove
 
 
-def menu_acceso(v: dict, misura: str) -> dict[str, bytes]:
-    """Il menu con tutti i colori, per la libreria di `scorrimento/`: la cornice lo scopre dove passa. muOS da solo non lo guarda."""
-    return {f"{misura}/image/scorrimento/muxlaunch.png": file(intera(v, tabella(v, True)).convert("RGBA"))}
+def riga_trasparente() -> bytes:
+    """Dal testo alla fine della riga, senza niente."""
+    from PIL import Image
+    return file(Image.new("RGBA", tuple(round(x * SCALA) for x in (ELENCO - X0 - 2 * FILO - 14, RIGA)), "#0000"))
+
+
+# le scritte delle schede con una foto, nell'ordine che si aspetta `scorrimento.c`: i nomi dei dati e i loro pezzi
+NOMI_FOTO = ("Last save", "Played", "Launches", "Taken", "Size")
+DATI_FOTO = (*"0123456789:, ", " h", " min", "–", " × ", *"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())
+
+
+def striscia(parole: list, alta: float, stacco: float, segno: str = "#000000"):
+    """Le scritte una accanto all'altra, alte una riga e grandi il doppio: la libreria le accosta a mezzo punto e poi le rimpicciolisce.
+    `parole`: (testo, corpo, funzione da x a disegno). Nella prima fila di punti c'è l'inizio e la fine di ognuna; prima della prima c'è lo
+    stacco dal contorno."""
+    from PIL import ImageColor
+    k = 2 * SCALA
+    x, s, segni = round(stacco * k), "", []
+    for parola, corpo, disegna in parole:
+        s += disegna(x / k)
+        segni += [x, x + round(d.tracciato(parola, 500)[1] * corpo / 100 * k)]
+        x = segni[-1] + round(4 * k)
+    im = d.png(d.foglio(x / k, alta, s), k).crop((0, 0, x, 2 * round(alta * SCALA)))
+    for x in segni:
+        im.putpixel((x, 0), (*ImageColor.getrgb(segno), 255))
+    return im
+
+
+def scritte_foto(v: dict):
+    return striscia([(p, CORPO_DATO, lambda x, p=p, dato=dato: scritta(v, x, 0, p, dato)) for dato, parole in ((False, NOMI_FOTO), (True, DATI_FOTO))
+                     for p in parole], DATO, ORLO_DATO)
+
+
+def tempi(v: dict):
+    """I tempi in fondo alle righe dell'Activity Tracker, con il carattere dell'elenco; i segni hanno il colore della riga scelta."""
+    return striscia([(p, 27, lambda x, p=p: d.T(x, RIGA / 2 + 9.5, p, 27, v["testo"], "start", 500)) for p in "0123456789hm"], RIGA, 12 + FILO, scelta(v)[1])
+
+
+def per_la_libreria(v: dict, misura: str) -> dict[str, bytes]:
+    """Ciò che serve alla libreria di `scorrimento/`, e che muOS da solo non guarda: il menu con tutti i colori, che la cornice scopre dove
+    passa; la scheda con una foto, come quella delle console, senza la figura e senza le scritte; le scritte da metterci; i tempi delle righe."""
+    nuove = {"muxlaunch": intera(v, tabella(v, True)).convert("RGBA"),
+             "salvataggio": d.png(d.foglio(TAVOLA_W, TAVOLA_H, scheda(v, "", "", (("", ""),) * 2)), SCALA),
+             "salvataggio-scritte": scritte_foto(v), "tempi": tempi(v)}
+    return {f"{misura}/image/scorrimento/{n}.png": file(im) for n, im in nuove.items()}
+
+
+def tabella_cartelle(carte: dict[str, str]) -> dict[str, bytes]:
+    """Per la libreria anche questa: i nomi delle cartelle e la scheda di ognuno. `carte`: disegno -> nome della sua scheda."""
+    return {"image/scorrimento/cartelle.tsv": cartelle.tabella(SISTEMI | SISTEMI_CASA, carte)}
 
 
 def figura_menu(v: dict, voce: str, misura: str) -> dict[str, bytes]:
@@ -612,9 +731,7 @@ def tema(nome: str, base: dict, console: tuple = tuple(SISTEMI)) -> muxthm.Voci:
             nuove[f"catalogue/{dove}/box/{cosa}.png"] = im
     altra = immagine_scheda(v, scheda_voce(v, "explore"))
     nuove |= {f"catalogue/{dove}/box/default.png": altra for dove in ("Folder", "Collection")}
-    nuove |= menu_acceso(v, misura)
-    # Sempre per la libreria: gli elenchi vuoti hanno un messaggio al centro dello schermo, a cavallo del riquadro stretto. Qui è intero
-    nuove |= {f"{misura}/image/scorrimento/{m}.png": nuove[f"{misura}/image/wall/default.png"] for m in DIVISI}
+    nuove |= per_la_libreria(v, misura) | tabella_cartelle({x: SISTEMI[x][4] for x in console})
     for voce in MENU:
         nuove |= figura_menu(v, voce, misura)
     nuove[f"{misura}/image/screensaver.mp4"] = scena.filmato()
@@ -645,8 +762,5 @@ if __name__ == "__main__":
         immagini = {i.filename: dati for i, dati in contenuto}
         suffisso = variante.removeprefix("Catalogo").replace(" ", "-").lower()
         testata = d.png(d.foglio(LARGO, ALTO, barre_menu(v)))
-        inizio = animazioni.genera(args.uscita, variante, suffisso, immagini, v, MENU, ORIGINE, testata)
-        animazioni.navigazione(args.uscita / "anteprime" / f"navigazione{suffisso}.mp4", NOMI_CONSOLE, RIGHE,
-                               (X0 + FILO, Y0 + FILO, ELENCO - FILO, RIGA),
-                               lambda *dati: intera(v, elenco(v, "Explore", *dati)), inizio)
+        animazioni.genera(args.uscita, variante, suffisso, immagini, v, MENU, ORIGINE, testata)
         print(f"{archivio}: {archivio.stat().st_size / 1e6:.1f} MB")

@@ -3,7 +3,6 @@ Lo sfondo per voce è un MP4 nell'override di muOS, oppure un PNG dentro il tema
 """
 import functools
 import io
-import itertools
 import json
 import math
 import os
@@ -162,45 +161,6 @@ def posizione(modulo, i):
             y - MASCOTTE - MASCOTTE // 8 + dy)
 
 
-def navigazione(percorso, nomi, righe, zona, pagina, menu):
-    """Passi di Explore, con il centro della lista fermo dopo le prime righe (nav.c). La fascia scorre da una riga all'altra."""
-    from PIL import Image
-    sinistra, alto, destra, altezza = zona
-
-    def sequenza():
-        yield from [menu] * FPS_ANTEPRIMA
-        prima, da = None, 0
-        for i in (*range(10), 8, 7):
-            inizio = max(0, min(i - righe // 2, len(nomi) - righe))
-            im = pagina(nomi[inizio:inizio + righe], nomi[i], f"{i + 1}/{len(nomi)}")
-            a = alto + (i - inizio) * altezza
-            for j in range(round(.7 * FPS_ANTEPRIMA) if i else FPS_ANTEPRIMA):
-                t = curva(j * 1000 / FPS_ANTEPRIMA / SCATTO_MS)
-                if prima is None or t >= 1 or a == da:
-                    yield im
-                    continue
-                y, passo = round(da + (a - da) * t), im.copy()
-                # sotto la fascia le righe spente, dentro la fascia quelle accese
-                passo.paste(spente(prima, im, da, a, sinistra, destra, altezza), (sinistra, min(a, da)))
-                fascia = Image.new("RGB", (destra - sinistra, altezza))
-                for origine, sorgente in ((da, prima), (a, im)):
-                    fascia.paste(sorgente.crop((sinistra, origine, destra, origine + altezza)), (0, origine - y))
-                passo.paste(fascia, (sinistra, y))
-                yield passo
-            prima, da = im, a
-        yield from [menu] * FPS_ANTEPRIMA
-
-    codifica(percorso, sequenza(), menu.size, fps=FPS_ANTEPRIMA)
-
-
-def spente(prima, dopo, da, a, sinistra, destra, altezza):
-    """Le due righe vicine senza la fascia: ognuna si prende dalla pagina in cui l'altra è scelta."""
-    alto = min(da, a)
-    im = dopo.crop((sinistra, alto, destra, alto + 2 * altezza))
-    im.paste(prima.crop((sinistra, a, destra, a + altezza)), (0, a - alto))
-    return im
-
-
 def genera(uscita, nome, suffisso, immagini, v, menu, origine, barre):
     """Override separato per ciascuna variante. Le anteprime mostrano un gesto e accorciano la pausa."""
     from PIL import Image
@@ -255,9 +215,6 @@ def genera(uscita, nome, suffisso, immagini, v, menu, origine, barre):
                     yield pagina
             precedente = arrivo
 
-    pagine = selezioni()
-    inizio = next(pagine)
-    codifica(anteprime / f"menu-animato{suffisso}.mp4", itertools.chain([inizio], pagine), misura, fps=FPS_ANTEPRIMA)
+    codifica(anteprime / f"menu-animato{suffisso}.mp4", selezioni(), misura, fps=FPS_ANTEPRIMA)
     with (anteprime / f"fotogrammi{suffisso}.png").open("xb") as f:
         tavola.save(f, "PNG")
-    return inizio

@@ -1,8 +1,12 @@
 Smooth Selection for muOS 2612 Supernova, by Daniel Grasso Carrasco, 2026. GPL-3.0-or-later, see LICENSE.txt.
 
 The highlight glides from one row to the next, the frame of the main menu uncovers the colours as it moves, and the picture on the
-right slides in, moving only the parts that change. Made for Cartolina 1.2. With other themes lists and pictures should glide too, but
-nobody has tried yet; the frame of the main menu needs a theme with image/scorrimento/muxlaunch.png.
+right slides in, moving only the parts that change. When a list is empty the two cards of the theme become one wide frame, so the message
+of muOS has room. In History, Activity Tracker and Screenshots the picture fills the card, with two facts below.
+Folders whose name muOS has no picture for (Game_Boy, 01. Game Boy, Gameboi) get the card of their console.
+
+Made for Cartolina 1.3. With other themes lists and pictures should glide too,
+but nobody has tried yet; the frame of the main menu, the cards with a picture and the folder names need the theme's image/scorrimento folder.
 
 What it does to your console:
 - it adds /opt/scorrimento and one script, frontend.sh, in the folder muOS keeps for your device. No file of muOS is changed;

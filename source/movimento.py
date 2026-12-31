@@ -5,7 +5,9 @@ oppure, a fascia ferma, scivolano le righe, e il testo cambia colore sul suo bor
 
 Ogni oggetto prende le misure di `catalogo.impagina` quando nasce. `k` ingrandisce il disegno.
 """
-from PIL import Image, ImageChops
+import functools
+
+from PIL import Image, ImageChops, ImageOps
 
 import animazioni
 import catalogo as c
@@ -53,33 +55,63 @@ class Menu:
         return im
 
 
-class Elenco:
-    """L'elenco delle console. `quadro` lo dà a `t` della strada, da 0 a 1, tra due righe vicine."""
+def carta(larga: float, alta: float, s: str, k: float):
+    return disegna(larga, alta, s, k).convert("RGB")
 
-    def __init__(self, v: dict, k: float):
-        self.v, self.k, self.nomi = v, k, c.NOMI_CONSOLE
+
+def console(v: dict, sistemi) -> list:
+    """Le voci di un elenco di console, nell'ordine di `catalogo.NOMI_CONSOLE`."""
+    tutte = c.SISTEMI | c.SISTEMI_CASA
+    return [(tutte[s][0], functools.partial(carta, c.TAVOLA_W, c.TAVOLA_H, c.scheda_console(v, s)))
+            for s in sorted(sistemi, key=lambda s: tutte[s][0])]
+
+
+def scheda_foto(v: dict, foto, righe: tuple, k: float):
+    """La scheda di History, di Activity Tracker e di Screenshots: la foto, senza le bande nere, riempie il posto della figura, tagliata ai
+    bordi, e sotto ci sono due dati."""
+    vuota, foto = disegna(c.TAVOLA_W, c.TAVOLA_H, c.scheda(v, "", "", righe), k), foto.convert("RGB")
+    im = Image.new("RGB", vuota.size)
+    im.paste(ImageOps.fit(foto.crop(foto.convert("L").point(lambda x: 255 * (x > TOLLERANZA)).getbbox()), punti(k, c.TAVOLA_W - 2 * c.FILO, c.FIGURA_H), Image.LANCZOS), punti(k, c.FILO, c.FILO))
+    im.paste(vuota, mask=vuota)
+    return im
+
+
+class Elenco:
+    """Un elenco con la scheda accanto. `quadro` lo dà a `t` della strada, da 0 a 1, tra due righe vicine.
+
+    `voci` sono (nome, scheda) o (nome, scheda, dato in fondo alla riga), dove scheda(k) dà l'immagine, trasparente se lascia vedere la
+    pagina; di suo le console della SP. `tasti` sono quelli scritti in basso."""
+
+    def __init__(self, v: dict, k: float, titolo: str = "Explore", voci: list | None = None, **tasti):
+        voci = voci or console(v, c.SISTEMI)
+        self.v, self.k, self.nomi, self.schede = v, k, [x[0] for x in voci], [x[1] for x in voci]
         self.riga, self.righe, self.dove = c.RIGA, c.RIGHE, (c.X0 + c.FILO, c.Y0 + c.FILO)
-        self.scheda, self.tavola = punti(k, c.SCHEDA, c.Y0), (c.TAVOLA_W, c.TAVOLA_H)
+        self.scheda = punti(k, c.SCHEDA, c.Y0)
         larga = c.ELENCO - c.X0 - 2 * c.FILO
         alta = len(self.nomi) * c.RIGA
         self.spente, self.accese = (disegna(larga, alta, c.d.R(0, 0, larga, alta, v["foglio"]) + "".join(
-            c.d.G(0, i * c.RIGA, c.riga(v, nome, accesa)) for i, nome in enumerate(self.nomi)), k).convert("RGB") for accesa in (False, True))
-        console = {x[0]: s for s, x in c.SISTEMI.items()}
-        self.schede = [c.scheda_console(v, console[nome]) for nome in self.nomi]
-        self.vuota = schermo(v, c.pagina_elenco(v, "Explore"), k)
-        self.conti = [disegna(120, c.PIEDE, c.d.G(120 - c.LARGO, c.PIEDE - c.ALTO, c.conto(v, nome)), k) for nome in self.nomi]
+            c.d.G(0, i * c.RIGA, c.riga(v, nome, accesa, *dato)) for i, (nome, _, *dato) in enumerate(voci)), k).convert("RGB") for accesa in (False, True))
+        self.pagina = functools.cache(functools.partial(carta, c.LARGO, c.ALTO, c.d.R(0, 0, c.LARGO, c.ALTO, v["carta"]) + c.pagina_elenco(v, titolo, **tasti)))
+        self.posto_scheda = c.SCHEDA, c.Y0
+        self.conto = functools.cache(lambda i, piede=c.PIEDE, sposta=(120 - c.LARGO, c.PIEDE - c.ALTO), scritte=[
+            c.conto(v, i, len(self.nomi)) for i in range(len(self.nomi))]: disegna(120, piede, c.d.G(*sposta, scritte[i]), k))
         self.carte, self.tagli = {}, {}
 
     def inizio(self, i: int) -> int:
-        return c.prima_riga(i, len(self.nomi))
+        return c.prima_riga(i, len(self.nomi), self.righe)
 
     def carta(self, i: int, k: float):
         if (i, k) not in self.carte:
-            self.carte[i, k] = disegna(*self.tavola, self.schede[i], k).convert("RGB")
+            im = self.schede[i](k)
+            if im.mode == "RGBA":
+                sotto = self.pagina(k).crop((*(da := punti(k, *self.posto_scheda)), da[0] + im.width, da[1] + im.height))
+                sotto.paste(im, mask=im)
+                im = sotto
+            self.carte[i, k] = im
         return self.carte[i, k]
 
     def quadro(self, prima: int, dopo: int, t: float = 1):
-        im, conto = self.vuota.copy(), self.conti[dopo]
+        im, conto = self.pagina(self.k).copy(), self.conto(dopo)
         im.paste(conto, (im.width - conto.width, im.height - conto.height), conto)
         da, a = self.inizio(prima), self.inizio(dopo)
         salita = (da + (a - da) * t) * self.riga        # di quanto le righe sono già salite
